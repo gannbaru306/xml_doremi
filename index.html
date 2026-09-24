@@ -12,6 +12,7 @@ body{
   background:#f7f7f7;
   color:#333;
 }
+
 button{
   margin-top:1em;
   padding:.6em 1.2em;
@@ -21,8 +22,16 @@ button{
   border-radius:6px;
   cursor:pointer;
 }
-button:hover{background:#005ea6}
-button:disabled{background:#999}
+
+button:hover{
+  background:#005ea6;
+}
+
+button:disabled{
+  background:#999;
+  cursor:not-allowed;
+}
+
 #downloadLink{
   display:none;
   margin-top:1em;
@@ -32,10 +41,12 @@ button:disabled{background:#999}
   text-decoration:none;
   border-radius:6px;
 }
+
 #status{
   margin-top:1em;
   white-space:pre-wrap;
 }
+
 #preview{
   background:#fff;
   padding:1em;
@@ -53,20 +64,32 @@ button:disabled{background:#999}
 <body>
 
 <h1>MusicXML ドレミ付与</h1>
+
 <p>MusicXMLファイルを選択してください。</p>
 
-<input type="file" id="fileInput" accept=".xml,.musicxml">
+<input
+  type="file"
+  id="fileInput"
+  accept=".xml,.musicxml"
+>
+
 <br>
 
-<button id="processBtn">ドレミ付きXMLを生成</button>
+<button id="processBtn">
+  ドレミ付きXMLを生成
+</button>
 
 <div id="status"></div>
 
-<a id="downloadLink" download="score_doremi.xml">
+<a
+  id="downloadLink"
+  download="score_doremi.xml"
+>
   score_doremi.xml をダウンロード
 </a>
 
 <h2>出力プレビュー</h2>
+
 <pre id="preview"></pre>
 
 <script>
@@ -78,66 +101,104 @@ const status=document.getElementById("status");
 
 let objectUrl=null;
 
+
+// XML要素取得
 function elements(root,name){
   return Array.from(root.getElementsByTagName("*"))
-    .filter(e=>(e.localName||e.nodeName.split(":").pop())===name);
+    .filter(e =>
+      (e.localName || e.nodeName.split(":").pop()) === name
+    );
 }
 
 function child(parent,name){
   if(!parent)return null;
-  return Array.from(parent.children).find(
-    e=>(e.localName||e.nodeName.split(":").pop())===name
-  )||null;
+
+  return Array.from(parent.children).find(e =>
+    (e.localName || e.nodeName.split(":").pop()) === name
+  ) || null;
 }
 
+
+// ドレミ変換
 function doremi(step,alter,octave){
   const base={
-    C:"ド",D:"レ",E:"ミ",F:"ファ",
-    G:"ソ",A:"ラ",B:"シ"
+    C:"ド",
+    D:"レ",
+    E:"ミ",
+    F:"ファ",
+    G:"ソ",
+    A:"ラ",
+    B:"シ"
   };
 
-  let s=base[step]||step;
+  let result=base[step] || step;
 
-  if(alter===2)s+="𝄪";
-  else if(alter===1)s+="♯";
-  else if(alter===-1)s+="♭";
-  else if(alter===-2)s+="𝄫";
+  if(alter===2){
+    result+="𝄪";
+  }else if(alter===1){
+    result+="♯";
+  }else if(alter===-1){
+    result+="♭";
+  }else if(alter===-2){
+    result+="𝄫";
+  }
 
-  return s+String(octave).replace(
+  result+=String(octave).replace(
     /[0-9]/g,
     n=>"⁰¹²³⁴⁵⁶⁷⁸⁹"[n]
   );
+
+  return result;
 }
 
+
+// タイ判定
 function tieStop(note){
-  return elements(note,"tie").some(
-    e=>e.getAttribute("type")==="stop"
-  )||elements(note,"tied").some(
-    e=>e.getAttribute("type")==="stop"
+  return (
+    elements(note,"tie").some(
+      e=>e.getAttribute("type")==="stop"
+    ) ||
+    elements(note,"tied").some(
+      e=>e.getAttribute("type")==="stop"
+    )
   );
 }
 
+
+// 休符判定
+function isRest(note){
+  return !!child(note,"rest");
+}
+
+
+// 音程取得
 function pitch(note){
   const p=child(note,"pitch");
+
   if(!p)return null;
 
   const step=child(p,"step");
   const octave=child(p,"octave");
-  if(!step||!octave)return null;
 
-  const a=child(p,"alter");
+  if(!step || !octave)return null;
+
+  const alter=child(p,"alter");
 
   return {
     step:step.textContent.trim(),
-    alter:a?parseInt(a.textContent,10)||0:0,
+    alter:alter
+      ?parseInt(alter.textContent,10) || 0
+      :0,
     octave:parseInt(octave.textContent,10)
   };
 }
 
+
+// 以前追加したドレミだけ削除
 function removeDoremi(note){
   Array.from(note.children).forEach(e=>{
     if(
-      (e.localName||e.nodeName.split(":").pop())==="lyric" &&
+      (e.localName || e.nodeName.split(":").pop())==="lyric" &&
       e.getAttribute("data-doremi")==="true"
     ){
       e.remove();
@@ -145,45 +206,86 @@ function removeDoremi(note){
   });
 }
 
+
+// 和音グループ処理
 function processGroup(doc,group){
-  const notes=group.filter(n=>pitch(n));
+  if(!group.length)return;
+
+  const notes=group.filter(
+    n=>pitch(n) || isRest(n)
+  );
+
   if(!notes.length)return;
 
-  const size=Math.max(65,100-(notes.length-1)*15);
+  const fontSize=
+    notes.length===1
+      ?10
+      :Math.max(7,10-(notes.length-1));
 
   notes.forEach((note,index)=>{
     removeDoremi(note);
 
-    const p=pitch(note);
     const lyric=doc.createElement("lyric");
-    lyric.setAttribute("number",index+1);
-    lyric.setAttribute("data-doremi","true");
+
+    lyric.setAttribute(
+      "number",
+      index+1
+    );
+
+    lyric.setAttribute(
+      "data-doremi",
+      "true"
+    );
 
     const text=doc.createElement("text");
-    text.textContent=tieStop(note)
-      ?"ー"
-      :doremi(p.step,p.alter,p.octave);
 
-    text.setAttribute("font-size",size+"%");
+    if(isRest(note)){
+      text.textContent="休";
+    }else{
+      const p=pitch(note);
+
+      text.textContent=
+        tieStop(note)
+          ?"ー"
+          :doremi(
+            p.step,
+            p.alter,
+            p.octave
+          );
+    }
+
+    text.setAttribute(
+      "font-size",
+      fontSize
+    );
+
     lyric.appendChild(text);
     note.appendChild(lyric);
   });
 }
 
+
+// XML処理
 function processXML(source){
   const doc=new DOMParser().parseFromString(
     source,
     "application/xml"
   );
 
-  if(doc.getElementsByTagName("parsererror").length){
-    throw new Error("XMLを解析できませんでした。");
+  if(
+    doc.getElementsByTagName("parsererror").length
+  ){
+    throw new Error(
+      "XMLを解析できませんでした。"
+    );
   }
 
   const notes=elements(doc,"note");
 
   if(!notes.length){
-    throw new Error("MusicXML内に音符が見つかりません。");
+    throw new Error(
+      "MusicXML内に音符が見つかりません。"
+    );
   }
 
   let group=[];
@@ -199,73 +301,123 @@ function processXML(source){
 
   processGroup(doc,group);
 
-  return new XMLSerializer().serializeToString(doc);
+  return new XMLSerializer()
+    .serializeToString(doc);
 }
 
-processBtn.addEventListener("click",()=>{
-  const file=fileInput.files[0];
 
-  if(!file){
-    status.textContent="MusicXMLファイルを選択してください。";
-    return;
-  }
+// 生成
+processBtn.addEventListener(
+  "click",
+  ()=>{
+    const file=fileInput.files[0];
 
-  processBtn.disabled=true;
-  processBtn.textContent="処理中...";
-  status.textContent="";
-  preview.textContent="";
-  downloadLink.style.display="none";
+    if(!file){
+      status.textContent=
+        "MusicXMLファイルを選択してください。";
 
-  const reader=new FileReader();
-
-  reader.onload=e=>{
-    try{
-      const output=processXML(e.target.result);
-
-      preview.textContent=
-        output.length>5000
-          ?output.slice(0,5000)+"\n\n... 以下省略 ..."
-          :output;
-
-      if(objectUrl)URL.revokeObjectURL(objectUrl);
-
-      objectUrl=URL.createObjectURL(
-        new Blob(
-          [output],
-          {type:"application/xml;charset=utf-8"}
-        )
-      );
-
-      downloadLink.href=objectUrl;
-      downloadLink.style.display="inline-block";
-
-      status.textContent="処理が完了しました。";
-      status.style.color="#15803d";
-
-    }catch(err){
-      status.textContent="エラー: "+err.message;
       status.style.color="#dc2626";
-    }finally{
-      processBtn.disabled=false;
-      processBtn.textContent="ドレミ付きXMLを生成";
+
+      return;
     }
-  };
 
-  reader.onerror=()=>{
-    status.textContent="ファイルの読み込みに失敗しました。";
-    status.style.color="#dc2626";
-    processBtn.disabled=false;
-    processBtn.textContent="ドレミ付きXMLを生成";
-  };
+    processBtn.disabled=true;
+    processBtn.textContent="処理中...";
 
-  reader.readAsText(file);
-});
+    status.textContent="";
+    preview.textContent="";
+    downloadLink.style.display="none";
 
-fileInput.addEventListener("change",()=>{
-  status.textContent="";
-  preview.textContent="";
-  downloadLink.style.display="none";
-});
+    const reader=new FileReader();
+
+    reader.onload=e=>{
+      try{
+        const output=
+          processXML(e.target.result);
+
+        preview.textContent=
+          output.length>5000
+            ?output.slice(0,5000)+
+              "\n\n... 以下省略 ..."
+            :output;
+
+        if(objectUrl){
+          URL.revokeObjectURL(objectUrl);
+        }
+
+        objectUrl=URL.createObjectURL(
+          new Blob(
+            [output],
+            {
+              type:
+                "application/xml;charset=utf-8"
+            }
+          )
+        );
+
+        downloadLink.href=objectUrl;
+
+        downloadLink.style.display=
+          "inline-block";
+
+        status.textContent=
+          "処理が完了しました。";
+
+        status.style.color="#15803d";
+
+      }catch(error){
+
+        status.textContent=
+          "エラー: " + error.message;
+
+        status.style.color="#dc2626";
+
+      }finally{
+
+        processBtn.disabled=false;
+
+        processBtn.textContent=
+          "ドレミ付きXMLを生成";
+      }
+    };
+
+    reader.onerror=()=>{
+      status.textContent=
+        "ファイルの読み込みに失敗しました。";
+
+      status.style.color="#dc2626";
+
+      processBtn.disabled=false;
+
+      processBtn.textContent=
+        "ドレミ付きXMLを生成";
+    };
+
+    reader.readAsText(file);
+  }
+);
+
+
+// ファイル変更
+fileInput.addEventListener(
+  "change",
+  ()=>{
+    status.textContent="";
+    preview.textContent="";
+    downloadLink.style.display="none";
+  }
+);
+
+
+// URL解放
+window.addEventListener(
+  "beforeunload",
+  ()=>{
+    if(objectUrl){
+      URL.revokeObjectURL(objectUrl);
+    }
+  }
+);
 </script>
 
 </body>
